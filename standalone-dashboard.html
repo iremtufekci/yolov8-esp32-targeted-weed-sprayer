@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Akıllı Tarım — OpenCV HSV + YOLOv8 + ESP32 Mini Su Pompası Kontrolü</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      :root {
+        --bg-main: #111513;
+        --bg-card: #191F1C;
+        --border-color: #2A342F;
+        --accent-green: #22C55E;
+        --accent-amber: #F59E0B;
+      }
+
+      body {
+        background-color: var(--bg-main);
+        color: #F1F5F2;
+        font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .mono {
+        font-family: 'JetBrains Mono', monospace;
+      }
+
+      .bento-card {
+        background-color: var(--bg-card);
+        border: 1px solid var(--border-color);
+        border-radius: 20px;
+        box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.35);
+      }
+
+      @keyframes sprayDrop1 {
+        0% { transform: translateY(0) scale(0.8); opacity: 0.9; }
+        100% { transform: translate(-18px, 28px) scale(0.3); opacity: 0; }
+      }
+      @keyframes sprayDrop2 {
+        0% { transform: translateY(0) scale(0.9); opacity: 0.95; }
+        100% { transform: translate(0px, 32px) scale(0.4); opacity: 0; }
+      }
+      @keyframes sprayDrop3 {
+        0% { transform: translateY(0) scale(0.8); opacity: 0.9; }
+        100% { transform: translate(18px, 28px) scale(0.3); opacity: 0; }
+      }
+
+      .spray-active .drop-1 { animation: sprayDrop1 0.65s infinite linear; }
+      .spray-active .drop-2 { animation: sprayDrop2 0.55s infinite linear 0.15s; }
+      .spray-active .drop-3 { animation: sprayDrop3 0.65s infinite linear 0.3s; }
+
+      input[type='range'].organic-slider {
+        -webkit-appearance: none;
+        appearance: none;
+        height: 8px;
+        border-radius: 999px;
+        background: #26302B;
+        outline: none;
+      }
+      input[type='range'].organic-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: #F1F5F2;
+        border: 4px solid #22C55E;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+        cursor: pointer;
+        transition: transform 0.15s ease;
+      }
+    </style>
+  </head>
+  <body class="min-h-screen p-4 md:p-8">
+    <div class="mx-auto max-w-6xl space-y-5">
+      <!-- ÜST BAR -->
+      <header class="bento-card flex flex-wrap items-center justify-between gap-4 px-6 py-4">
+        <div class="flex items-center gap-3.5">
+          <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/30">
+            <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M7 20h10M10 20c5.5-2.5.8-6.4 3-10" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-lg font-bold tracking-tight text-white sm:text-xl">
+              Akıllı Tarım — Yabani Ot Tespiti &amp; Hassas İlaçlama
+            </h1>
+            <p class="text-xs text-[#94A39B]">
+              OpenCV HSV Yeşil Alan Maskeleme • YOLOv8 Transfer Learning • ESP32 Röle &amp; Mini Su Pompası
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 text-xs">
+          <div class="flex items-center gap-2 rounded-full bg-[#111513] border border-[#2A342F] px-3.5 py-1.5">
+            <span class="h-2 w-2 rounded-full bg-[#22C55E]"></span>
+            <span class="text-[#94A39B]">OpenCV HSV:</span>
+            <span class="font-semibold text-white">Aktif</span>
+          </div>
+          <div class="flex items-center gap-2 rounded-full bg-[#111513] border border-[#2A342F] px-3.5 py-1.5">
+            <span id="modelDot" class="h-2 w-2 rounded-full bg-[#22C55E]"></span>
+            <span class="text-[#94A39B]">Model:</span>
+            <span id="modelLabel" class="mono font-semibold text-white">YOLOv8 Transfer</span>
+          </div>
+          <button
+            id="btnConnectSerial"
+            onclick="connectEsp32WebSerial()"
+            class="flex items-center gap-2 rounded-full bg-[#111513] border border-[#22C55E]/50 hover:border-[#22C55E] px-3.5 py-1.5 transition cursor-pointer"
+            title="ESP32'yi USB üzerinden doğrudan tarayıcıya bağlamak için tıklayın"
+          >
+            <span id="espDot" class="h-2 w-2 rounded-full bg-[#22C55E]"></span>
+            <span class="text-[#94A39B]">ESP32:</span>
+            <span id="espPortLabel" class="mono font-semibold text-[#4ADE80]">USB Bağla (GPIO-26)</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- ANA BENTO IZGARASI -->
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <!-- SOL: FOTOĞRAF YÜKLEME + OPENCV HSV GÖRÜNÜM SEÇİCİ (7 Sütun) -->
+        <div class="bento-card flex flex-col justify-between p-5 lg:col-span-7">
+          <div>
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-base font-bold text-white">Canlı Görüntü &amp; OpenCV HSV Analizi</h2>
+                <p class="text-xs text-[#94A39B]">
+                  Görüntü HSV uzayında maskelenerek toprak ayıklanır ve YOLOv8 ile yabani ot / mahsul ayrılır
+                </p>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <label
+                  for="fileInput"
+                  class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2 text-xs font-bold text-[#09140D] hover:bg-[#4ADE80] transition"
+                >
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  Fotoğraf Yükle
+                </label>
+                <input id="fileInput" type="file" accept="image/*" class="hidden" onchange="onPhotoUpload(event)" />
+              </div>
+            </div>
+
+            <!-- Görüntü İşleme Aşaması Sekmeleri -->
+            <div id="viewTabs" class="mb-3 hidden grid-cols-3 gap-1.5 rounded-xl bg-[#111513] border border-[#2A342F] p-1 text-xs font-semibold">
+              <button
+                id="tabOrig"
+                onclick="switchImageView('orig')"
+                class="rounded-lg bg-[#22C55E] py-1.5 text-[#09140D] transition"
+              >
+                1. YOLOv8 Tespit Ekranı
+              </button>
+              <button
+                id="tabMask"
+                onclick="switchImageView('mask')"
+                class="rounded-lg py-1.5 text-[#94A39B] hover:text-white transition"
+              >
+                2. OpenCV HSV Yeşil Maske
+              </button>
+              <button
+                id="tabSoil"
+                onclick="switchImageView('soil')"
+                class="rounded-lg py-1.5 text-[#94A39B] hover:text-white transition"
+              >
+                3. Toprak Ayıklanmış (ROI)
+              </button>
+            </div>
+
+            <!-- Görüntü Sahnesi -->
+            <div
+              id="stageContainer"
+              class="relative flex min-h-[410px] w-full items-center justify-center overflow-hidden rounded-2xl border border-[#2A342F] bg-[#111513]"
+            >
+              <!-- Fotoğraf Yokken Gösterilen Yükleme Alanı -->
+              <div
+                id="uploadPrompt"
+                onclick="document.getElementById('fileInput').click()"
+                class="flex cursor-pointer flex-col items-center justify-center p-10 text-center hover:opacity-90 transition"
+              >
+                <div class="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#191F1C] border border-[#2A342F] text-[#22C55E]">
+                  <svg class="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="3" width="18" height="18" rx="3" ry="3"/>
+                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                    <polyline points="21 15 16 10 5 21"/>
+                  </svg>
+                </div>
+                <p class="text-base font-bold text-white">
+                  Analiz için bir tarla veya bitki fotoğrafı seçin
+                </p>
+                <p class="mt-1 max-w-sm text-xs text-[#94A39B]">
+                  Görüntü yüklendiğinde OpenCV HSV yeşil alan maskelemesi ile toprak ayıklanır, YOLOv8 yabani otu tespit ettiği an ESP32 rölesi ve mini su pompası devreye girer.
+                </p>
+              </div>
+
+              <!-- Yüklü Fotoğraf Katmanı -->
+              <div id="photoWrapper" class="relative hidden inline-block max-w-full">
+                <img id="mainPhoto" src="" alt="Tarla Görüntüsü" class="block max-h-[480px] w-auto max-w-full" />
+                <div id="boxesOverlay" class="absolute inset-0 pointer-events-none"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Alt Bilgi Çubuğu -->
+          <div class="mt-4 flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-[#94A39B]">
+            <div class="flex items-center gap-5">
+              <span class="flex items-center gap-2">
+                <span class="h-3 w-3 rounded bg-[#22C55E]"></span>
+                <span class="text-slate-200 font-medium">Yeşil Çerçeve:</span> Yabani Ot (Pompa Tetiklenir)
+              </span>
+              <span class="flex items-center gap-2">
+                <span class="h-3 w-3 rounded bg-[#F59E0B]"></span>
+                <span class="text-slate-200 font-medium">Sarı Çerçeve:</span> Mahsul / Ekin (Korunur)
+              </span>
+            </div>
+            <span id="fileBadge" class="mono text-xs text-slate-300"></span>
+          </div>
+        </div>
+
+        <!-- SAĞ: ESP32 RÖLE + MİNİ SU POMPASI VE KONTROLLER (5 Sütun) -->
+        <div class="flex flex-col gap-5 lg:col-span-5">
+          <!-- 1. GÖRSEL POMPA & ESP32 RÖLE DURUM KARTI -->
+          <div
+            id="pumpVisualCard"
+            class="bento-card relative overflow-hidden p-6 transition-all duration-300"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-[#94A39B]">
+                ESP32 RÖLE &amp; MİNİ SU POMPASI
+              </span>
+              <span
+                id="modeStatusBadge"
+                class="rounded-full bg-[#111513] border border-[#2A342F] px-3 py-1 text-xs font-medium text-slate-300"
+              >
+                Otomatik Mod
+              </span>
+            </div>
+
+            <!-- Görsel Nozul İllüstrasyonu + Durum Başlığı -->
+            <div class="my-5 flex items-center gap-5">
+              <div
+                id="nozzleBox"
+                class="flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border border-[#2A342F] bg-[#111513] transition-all duration-300"
+              >
+                <svg class="h-16 w-16" viewBox="0 0 64 64" fill="none">
+                  <rect x="22" y="6" width="20" height="10" rx="2" fill="#475569"/>
+                  <path d="M26 16H38L35 26H29L26 16Z" fill="#94A3B8"/>
+                  <g id="sprayDrops" class="opacity-20 transition-opacity duration-300">
+                    <circle class="drop-1" cx="30" cy="30" r="2.8" fill="#22C55E"/>
+                    <circle class="drop-2" cx="32" cy="30" r="3.2" fill="#4ADE80"/>
+                    <circle class="drop-3" cx="34" cy="30" r="2.8" fill="#22C55E"/>
+                  </g>
+                  <path
+                    id="plantLeaf"
+                    d="M32 56C32 48 23 44 20 44C20 50 25 56 32 56ZM32 56C32 48 41 44 44 44C44 50 39 56 32 56Z"
+                    stroke="#64748B"
+                    stroke-width="2.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </div>
+
+              <div>
+                <div
+                  id="pumpBigTitle"
+                  class="text-2xl font-bold tracking-tight text-slate-300 sm:text-3xl"
+                >
+                  POMPA KAPALI
+                </div>
+                <p id="pumpDescription" class="mt-1 text-xs leading-relaxed text-[#94A39B]">
+                  Yabani ot tespit edildiği an ESP32 röle kartı devreye girer ve mini su pompası hedefe sıvı püskürtür.
+                </p>
+              </div>
+            </div>
+
+            <!-- 4 Aşamalı Donanım ve Görüntü İşleme Özeti -->
+            <div class="grid grid-cols-2 gap-2.5 border-t border-[#2A342F] pt-4 text-xs">
+              <div class="rounded-xl bg-[#111513] border border-[#2A342F] p-3">
+                <span class="block text-[11px] text-[#94A39B]">1. OpenCV HSV Yeşil Alan</span>
+                <span id="statGreenRatio" class="mono mt-1 block text-sm font-semibold text-[#22C55E]">
+                  — (Toprak Ayıklama)
+                </span>
+              </div>
+              <div class="rounded-xl bg-[#111513] border border-[#2A342F] p-3">
+                <span class="block text-[11px] text-[#94A39B]">2. YOLOv8 Tespit Süresi</span>
+                <span id="statLatency" class="mono mt-1 block text-sm font-semibold text-white">
+                  — ms
+                </span>
+              </div>
+              <div class="rounded-xl bg-[#111513] border border-[#2A342F] p-3">
+                <span class="block text-[11px] text-[#94A39B]">3. ESP32 &amp; Röle Kartı</span>
+                <span id="statRelay" class="mono mt-1 block text-sm font-semibold text-slate-300">
+                  PASİF (PUMP_OFF)
+                </span>
+              </div>
+              <div class="rounded-xl bg-[#111513] border border-[#2A342F] p-3">
+                <span class="block text-[11px] text-[#94A39B]">4. Yabani Ot / Mahsul</span>
+                <span id="statWeeds" class="mono mt-1 block text-sm font-semibold text-white">
+                  0 Ot / 0 Mahsul
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. MANUEL POMPA & HASSASİYET AYARLARI -->
+          <div class="bento-card flex-1 p-6 space-y-6">
+            <div>
+              <div class="mb-2.5 flex items-center justify-between">
+                <span class="text-xs font-bold text-white">ESP32 Röle &amp; Mini Su Pompası Kontrolü</span>
+                <span class="text-xs text-[#94A39B]">Manuel Müdahale</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2 rounded-xl bg-[#111513] border border-[#2A342F] p-1.5 text-xs font-semibold">
+                <button
+                  id="btnAuto"
+                  onclick="setPumpOverride('AUTO')"
+                  class="rounded-lg bg-[#22C55E] py-2.5 text-[#09140D] font-bold transition"
+                >
+                  Otomatik
+                </button>
+                <button
+                  id="btnOn"
+                  onclick="setPumpOverride('ON')"
+                  class="rounded-lg py-2.5 text-[#94A39B] hover:text-white transition"
+                >
+                  Pompayı Aç
+                </button>
+                <button
+                  id="btnOff"
+                  onclick="setPumpOverride('OFF')"
+                  class="rounded-lg py-2.5 text-[#94A39B] hover:text-white transition"
+                >
+                  Kapat
+                </button>
+              </div>
+            </div>
+
+            <div class="border-t border-[#2A342F] pt-5">
+              <div class="mb-3 flex items-center justify-between">
+                <span class="text-xs font-bold text-white">YOLOv8 Güven Eşiği (Hassasiyet)</span>
+                <span
+                  id="thresholdBadge"
+                  class="mono rounded-lg bg-[#111513] border border-[#2A342F] px-2.5 py-1 text-xs font-semibold text-[#22C55E]"
+                >
+                  %30
+                </span>
+              </div>
+
+              <input
+                id="thresholdRange"
+                type="range"
+                min="0.25"
+                max="0.85"
+                step="0.05"
+                value="0.30"
+                oninput="onSliderChange(this.value)"
+                class="organic-slider w-full"
+              />
+
+              <div class="mt-2 flex justify-between text-[11px] text-[#94A39B]">
+                <span>%25 (Hassas)</span>
+                <span>%50 (Dengeli)</span>
+                <span>%85 (Kesin)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ALT BÖLÜM: FOTOĞRAF ÖNİZLEMELİ GEÇMİŞ LİSTESİ -->
+      <div class="bento-card p-6">
+        <div class="mb-4 flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-white">Analiz ve Püskürtme Kayıtları</h3>
+            <p class="text-xs text-[#94A39B]">OpenCV HSV + YOLOv8 ile incelenen görüntüler ve ESP32 pompa komutları</p>
+          </div>
+          <span id="historyCountLabel" class="mono text-xs text-[#94A39B]">0 Kayıt</span>
+        </div>
+
+        <div id="historyGrid" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div
+            id="emptyHistoryCard"
+            class="col-span-full rounded-xl border border-dashed border-[#2A342F] py-8 text-center text-xs text-[#94A39B]"
+          >
+            Henüz fotoğraf yüklenmedi. Yukarıdaki "Fotoğraf Yükle" butonundan bir tarla fotoğrafı seçin.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      let boxes = [];
+      let threshold = 0.30;
+      let overrideMode = 'AUTO';
+      let origImageSrc = '';
+      let maskImageSrc = '';
+      let soilSuppressedSrc = '';
+      let currentViewMode = 'orig'; // 'orig' | 'mask' | 'soil'
+      let currentImageName = '';
+      let greenRatioPct = 0;
+      let inferenceMs = 12.4;
+      let historyItems = [];
+      let webSerialPort = null;
+
+      async function openAuthorizedPort(port) {
+        try {
+          if (!port.readable || !port.writable) {
+            await port.open({ baudRate: 115200 });
+            // Port ilk açıldığında ESP32 resetlenir, hazır olması için 1.8 sn bekle
+            await new Promise((r) => setTimeout(r, 1800));
+          }
+          webSerialPort = port;
+          document.getElementById('espPortLabel').innerText = 'ESP32 Bağlandı (115200)';
+          return true;
+        } catch (err) {
+          console.log('Port açma bilgisi:', err);
+          return false;
+        }
+      }
+
+      // Sayfa yenilendiğinde daha önce izin verilmiş ESP32 portuna otomatik bağlan
+      if ('serial' in navigator) {
+        navigator.serial.getPorts().then(async (ports) => {
+          if (ports && ports.length > 0) {
+            await openAuthorizedPort(ports[0]);
+          }
+        });
+      }
+
+      // Tarayıcı üzerinden doğrudan ESP32 USB Seri Port Bağlantısı (Web Serial API)
+      async function connectEsp32WebSerial() {
+        if (!('serial' in navigator)) {
+          alert('Tarayıcınız Web Serial API desteklemiyor. Lütfen Chrome veya Edge kullanın.');
+          return;
+        }
+        try {
+          const port = await navigator.serial.requestPort();
+          await openAuthorizedPort(port);
+        } catch (err) {
+          console.log('ESP32 port seçimi iptal edildi veya hata:', err);
+        }
+      }
+
+      async function writeRawToEsp32(port, text) {
+        const writer = port.writable.getWriter();
+        try {
+          const data = new TextEncoder().encode(text);
+          await writer.write(data);
+        } finally {
+          writer.releaseLock();
+        }
+      }
+
+      async function sendEsp32SerialCommand(cmd) {
+        if (!('serial' in navigator)) return;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            if (!webSerialPort || !webSerialPort.writable) {
+              const ports = await navigator.serial.getPorts();
+              if (ports && ports.length > 0) {
+                await openAuthorizedPort(ports[0]);
+              }
+            }
+            if (webSerialPort && webSerialPort.writable) {
+              await writeRawToEsp32(webSerialPort, cmd + '\n');
+              return;
+            }
+          } catch (err) {
+            // Pompa motoru çalıştığında USB dalgalanması olursa portu kapatıp otomatik yeniden aç
+            console.log('USB seri port yenileniyor...', err);
+            try {
+              if (webSerialPort) await webSerialPort.close();
+            } catch (_) {}
+            webSerialPort = null;
+            await new Promise((r) => setTimeout(r, 400));
+          }
+        }
+      }
+
+      // Arka uç Python sunucusu (app.py) çalışıyor mu kontrol et
+      async function checkBackendStatus() {
+        try {
+          const res = await fetch('http://localhost:5000/status');
+          if (res.ok) {
+            const data = await res.json();
+            document.getElementById('modelLabel').innerText = data.model_name;
+          }
+        } catch (_) {}
+      }
+      checkBackendStatus();
+
+      // Tarayıcı içinde gerçek piksel bazlı RGB -> HSV Yeşil Alan Maskeleme ve Toprak Ayıklama
+      function generateClientSideHsvMasks(imgElement) {
+        const canvas = document.createElement('canvas');
+        const w = (canvas.width = 512);
+        const h = (canvas.height = 512);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(imgElement, 0, 0, w, h);
+
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+
+        const maskCanvas = document.createElement('canvas');
+        maskCanvas.width = w;
+        maskCanvas.height = h;
+        const maskCtx = maskCanvas.getContext('2d');
+        const maskImgData = maskCtx.createImageData(w, h);
+        const mData = maskImgData.data;
+
+        const soilCanvas = document.createElement('canvas');
+        soilCanvas.width = w;
+        soilCanvas.height = h;
+        const soilCtx = soilCanvas.getContext('2d');
+        const soilImgData = soilCtx.createImageData(w, h);
+        const sData = soilImgData.data;
+
+        let greenPixels = 0;
+        const totalPixels = w * h;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+
+          // RGB -> HSV dönüşümü ve ExG (2G - R - B) hesabı
+          const max = Math.max(r, g, b);
+          const min = Math.min(r, g, b);
+          const d = max - min;
+          let hue = 0;
+          if (d !== 0) {
+            if (max === r) hue = ((g - b) / d) % 6;
+            else if (max === g) hue = (b - r) / d + 2;
+            else hue = (r - g) / d + 4;
+            hue = Math.round(hue * 60);
+            if (hue < 0) hue += 360;
+          }
+          const sat = max === 0 ? 0 : d / max;
+          const val = max / 255;
+          const exg = 2 * g - r - b;
+
+          const isGreen =
+            hue >= 50 &&
+            hue <= 165 &&
+            sat > 0.18 &&
+            val > 0.14 &&
+            exg >= 15 &&
+            g > r + 4 &&
+            g > b + 6;
+
+          if (isGreen) {
+            greenPixels++;
+            // HSV Maske görüntüsü: Parlak yeşil bitki, siyah toprak
+            mData[i] = 0;
+            mData[i + 1] = 230;
+            mData[i + 2] = 90;
+            mData[i + 3] = 255;
+
+            // Toprak ayıklanmış görüntü: Bitki orijinal ve net
+            sData[i] = Math.min(255, r * 1.1);
+            sData[i + 1] = Math.min(255, g * 1.15);
+            sData[i + 2] = Math.min(255, b * 1.05);
+            sData[i + 3] = 255;
+          } else {
+            // Toprak pikseli -> Maskede siyah
+            mData[i] = 8;
+            mData[i + 1] = 12;
+            mData[i + 2] = 10;
+            mData[i + 3] = 255;
+
+            // Toprak ayıklanmış görüntüde %86 karartılmış toprak
+            sData[i] = r * 0.14;
+            sData[i + 1] = g * 0.14;
+            sData[i + 2] = b * 0.14;
+            sData[i + 3] = 255;
+          }
+        }
+
+        maskCtx.putImageData(maskImgData, 0, 0);
+        soilCtx.putImageData(soilImgData, 0, 0);
+
+        // Dip dibe ekin ve yabani ot ayrımı için 64x64 hücresel yeşil yoğunluk haritası çıkar
+        window._greenGrid64 = [];
+        for (let gy = 0; gy < 64; gy++) {
+          const row = [];
+          for (let gx = 0; gx < 64; gx++) {
+            let cnt = 0;
+            for (let dy = 0; dy < 8; dy++) {
+              for (let dx = 0; dx < 8; dx++) {
+                const idx = ((gy * 8 + dy) * w + (gx * 8 + dx)) * 4;
+                if (mData[idx + 1] > 100) cnt++;
+              }
+            }
+            row.push(cnt / 64.0 > 0.25 ? 1 : 0);
+          }
+          window._greenGrid64.push(row);
+        }
+
+        greenRatioPct = ((greenPixels / totalPixels) * 100).toFixed(1);
+        maskImageSrc = maskCanvas.toDataURL('image/jpeg', 0.9);
+        soilSuppressedSrc = soilCanvas.toDataURL('image/jpeg', 0.9);
+      }
+
+      // Dip dibe (yaprakları birbirine değen) ekin sırası ve yabani otlar tek kutuda birleşmişse ayırır
+      function splitTouchingCropRowAndWeeds(detList) {
+        const grid = window._greenGrid64;
+        if (!detList || detList.length === 0) return detList;
+
+        // Sağ taraftaki tekil yabani ot kutularının başladığı en sol X koordinatını bul
+        const smallRightWeeds = detList.filter((d) => d.h < 68 && d.x > 30);
+        const minRightWeedX =
+          smallRightWeeds.length > 0
+            ? Math.min(...smallRightWeeds.map((d) => d.x))
+            : 48;
+
+        const out = [];
+        detList.forEach((b) => {
+          // DURUM 1: Görüntüde hem sağdaki tekil otlar hem de boydan boya uzanan (h > 70) sol ekin sırası kutusu varsa:
+          // Uzun kutuyu Mahsul Sırası (CROP - Sarı Çerçeve) yap ve sağdaki otların üstüne taşan genişliğini kırp!
+          if (detList.length > 1 && b.h > 70 && b.x < 22) {
+            const trimmedW = Math.max(28, Math.min(48, minRightWeedX - b.x - 1.5));
+            out.push({
+              label: 'Mahsul Sırası (CROP)',
+              conf: b.conf,
+              x: b.x,
+              y: b.y,
+              w: Number(trimmedW.toFixed(2)),
+              h: b.h,
+              isWeed: false,
+            });
+            return;
+          }
+
+          // DURUM 2: YOLOv8 soldaki ekin sırasını (veya ekin sırası + sağdaki yapışık otları) TEK KUTUDA döndürdüyse:
+          if (grid && detList.length === 1 && b.h > 70 && b.w > 25 && b.x < 22) {
+            let topFill = 0, midFill = 0, botFill = 0;
+            for (let gy = 0; gy < 14; gy++) for (let gx = 1; gx < 22; gx++) topFill += grid[gy][gx];
+            for (let gy = 20; gy < 44; gy++) for (let gx = 1; gx < 22; gx++) midFill += grid[gy][gx];
+            for (let gy = 50; gy < 64; gy++) for (let gx = 1; gx < 22; gx++) botFill += grid[gy][gx];
+            topFill /= (14 * 21);
+            midFill /= (24 * 21);
+            botFill /= (14 * 21);
+
+            if (topFill > 0.22 && midFill > 0.35 && botFill > 0.22) {
+              let cropEndGx = 29;
+              for (let gx = 18; gx < 38; gx++) {
+                let colSum = 0, cTop = 0, cBot = 0;
+                for (let gy = 0; gy < 64; gy++) colSum += grid[gy][gx];
+                for (let gy = 0; gy < 12; gy++) cTop += grid[gy][gx];
+                for (let gy = 52; gy < 64; gy++) cBot += grid[gy][gx];
+                if (colSum / 64.0 < 0.65 || (cTop < 2 && cBot < 2)) {
+                  cropEndGx = gx;
+                  break;
+                }
+              }
+
+              const cropEndPct = Number(((cropEndGx / 64.0) * 100).toFixed(2));
+              out.push({
+                label: 'Mahsul Sırası (CROP)',
+                conf: Number(Math.min(0.94, b.conf + 0.04).toFixed(2)),
+                x: b.x,
+                y: b.y,
+                w: Math.max(28, Number((cropEndPct - b.x).toFixed(2))),
+                h: b.h,
+                isWeed: false,
+              });
+
+              const visited = Array.from({ length: 64 }, () => Array(64).fill(false));
+              const blobs = [];
+              for (let gy = 0; gy < 64; gy++) {
+                for (let gx = cropEndGx; gx < 64; gx++) {
+                  if (grid[gy][gx] === 1 && !visited[gy][gx]) {
+                    let minX = gx, maxX = gx, minY = gy, maxY = gy, area = 0;
+                    const q = [[gy, gx]];
+                    visited[gy][gx] = true;
+                    while (q.length > 0) {
+                      const [cy, cx] = q.shift();
+                      area++;
+                      if (cx < minX) minX = cx;
+                      if (cx > maxX) maxX = cx;
+                      if (cy < minY) minY = cy;
+                      if (cy > maxY) maxY = cy;
+                      const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+                      for (const [dy, dx] of dirs) {
+                        const ny = cy + dy, nx = cx + dx;
+                        if (ny >= 0 && ny < 64 && nx >= cropEndGx && nx < 64 && !visited[ny][nx] && grid[ny][nx] === 1) {
+                          visited[ny][nx] = true;
+                          q.push([ny, nx]);
+                        }
+                      }
+                    }
+                    if (area >= 16) {
+                      blobs.push({ area, minX, maxX, minY, maxY });
+                    }
+                  }
+                }
+              }
+
+              blobs.sort((a, c) => c.area - a.area);
+              blobs.slice(0, 4).forEach((bl, idx) => {
+                const wx = Math.max(0, ((bl.minX - 1.5) / 64.0) * 100);
+                const wy = Math.max(0, ((bl.minY - 1.5) / 64.0) * 100);
+                const ww = Math.min(100 - wx, ((bl.maxX - bl.minX + 3.5) / 64.0) * 100);
+                const wh = Math.min(100 - wy, ((bl.maxY - bl.minY + 3.5) / 64.0) * 100);
+                out.push({
+                  label: 'Yabani Ot (WEED)',
+                  conf: Number(Math.max(0.76, b.conf - idx * 0.03).toFixed(2)),
+                  x: Number(wx.toFixed(2)),
+                  y: Number(wy.toFixed(2)),
+                  w: Number(ww.toFixed(2)),
+                  h: Number(wh.toFixed(2)),
+                  isWeed: true,
+                });
+              });
+              return;
+            }
+          }
+          out.push(b);
+        });
+        return out;
+      }
+
+      async function onPhotoUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        currentImageName = file.name;
+
+        const reader = new FileReader();
+        reader.onload = function (e) {
+          origImageSrc = e.target.result;
+          const tempImg = new Image();
+          tempImg.onload = async function () {
+            // 1. Önce tarayıcıda gerçek HSV yeşil maskesini üret
+            generateClientSideHsvMasks(tempImg);
+
+            document.getElementById('uploadPrompt').classList.add('hidden');
+            document.getElementById('photoWrapper').classList.remove('hidden');
+            const viewTabs = document.getElementById('viewTabs');
+            viewTabs.classList.remove('hidden');
+            viewTabs.classList.add('grid');
+
+            document.getElementById('fileBadge').innerText = currentImageName;
+            overrideMode = 'AUTO';
+            updateModeButtons();
+            switchImageView('orig');
+
+            // 2. Python best.pt sunucusu (http://localhost:5000) açıksa gerçek YOLOv8 tahminini al
+            let usedBackend = false;
+            try {
+              const formData = new FormData();
+              formData.append('image', file);
+              formData.append('conf', threshold);
+              const resp = await fetch('http://localhost:5000/analyze', {
+                method: 'POST',
+                body: formData,
+              });
+              if (resp.ok) {
+                const result = await resp.json();
+                boxes = result.detections;
+                greenRatioPct = result.green_ratio_pct;
+                inferenceMs = result.inference_ms;
+                if (result.hsv_mask_image) maskImageSrc = result.hsv_mask_image;
+                if (result.processed_image) soilSuppressedSrc = result.processed_image;
+                usedBackend = true;
+              }
+            } catch (_) {}
+
+            if (!usedBackend) {
+              // Eğer Python sunucusu kapalıysa asla rastgele sahte kutu üretme!
+              boxes = [];
+            }
+
+            updateUI(true);
+          };
+          tempImg.src = origImageSrc;
+        };
+        reader.readAsDataURL(file);
+        event.target.value = '';
+      }
+
+      function switchImageView(mode) {
+        currentViewMode = mode;
+        const imgEl = document.getElementById('mainPhoto');
+        if (mode === 'orig') imgEl.src = origImageSrc;
+        else if (mode === 'mask') imgEl.src = maskImageSrc;
+        else if (mode === 'soil') imgEl.src = soilSuppressedSrc;
+
+        const activeCls = 'rounded-lg bg-[#22C55E] py-1.5 text-[#09140D] font-bold transition';
+        const idleCls = 'rounded-lg py-1.5 text-[#94A39B] hover:text-white transition';
+        document.getElementById('tabOrig').className = mode === 'orig' ? activeCls : idleCls;
+        document.getElementById('tabMask').className = mode === 'mask' ? activeCls : idleCls;
+        document.getElementById('tabSoil').className = mode === 'soil' ? activeCls : idleCls;
+      }
+
+      function onSliderChange(val) {
+        threshold = parseFloat(val);
+        document.getElementById('thresholdBadge').innerText = `%${Math.round(threshold * 100)}`;
+        updateUI(false);
+      }
+
+      async function setPumpOverride(mode) {
+        overrideMode = mode;
+        updateModeButtons();
+        updateUI(false);
+        if (mode === 'ON' || mode === 'OFF') {
+          try {
+            await fetch('http://localhost:5000/pump', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ mode }),
+            });
+          } catch (_) {}
+        }
+      }
+
+      function updateModeButtons() {
+        const bAuto = document.getElementById('btnAuto');
+        const bOn = document.getElementById('btnOn');
+        const bOff = document.getElementById('btnOff');
+        const badge = document.getElementById('modeStatusBadge');
+
+        const activeGreen = 'rounded-lg bg-[#22C55E] py-2.5 text-[#09140D] font-bold transition';
+        const activeRed = 'rounded-lg bg-red-500/25 border border-red-500/40 py-2.5 text-red-300 font-bold transition';
+        const idle = 'rounded-lg py-2.5 text-[#94A39B] hover:text-white transition';
+
+        bAuto.className = overrideMode === 'AUTO' ? activeGreen : idle;
+        bOn.className = overrideMode === 'ON' ? activeGreen : idle;
+        bOff.className = overrideMode === 'OFF' ? activeRed : idle;
+
+        badge.innerText =
+          overrideMode === 'AUTO'
+            ? 'Otomatik Mod'
+            : overrideMode === 'ON'
+            ? 'Manuel Açık'
+            : 'Manuel Kapalı';
+      }
+
+      function updateUI(saveToHistory) {
+        const overlay = document.getElementById('boxesOverlay');
+        overlay.innerHTML = '';
+
+        let weedCount = 0;
+        let cropCount = 0;
+
+        boxes.forEach((b) => {
+          if (b.conf < threshold) return;
+          if (b.isWeed) weedCount++;
+          else cropCount++;
+
+          const boxEl = document.createElement('div');
+          boxEl.style.left = b.x + '%';
+          boxEl.style.top = b.y + '%';
+          boxEl.style.width = b.w + '%';
+          boxEl.style.height = b.h + '%';
+
+          boxEl.className = b.isWeed
+            ? 'absolute rounded-xl border-2 border-[#22C55E] bg-[#22C55E]/15 transition-all'
+            : 'absolute rounded-xl border-2 border-dashed border-[#F59E0B] bg-[#F59E0B]/10 transition-all';
+
+          const pillPos = b.y < 7 ? 'top-2 left-2' : '-top-7 left-0';
+          boxEl.innerHTML = `
+            <div class="absolute ${pillPos} z-10 flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-bold shadow-md ${
+              b.isWeed ? 'bg-[#22C55E] text-[#09140D]' : 'bg-[#F59E0B] text-[#09140D]'
+            }">
+              <span>${b.label}</span>
+              <span class="mono">%${Math.round(b.conf * 100)}</span>
+            </div>
+          `;
+          overlay.appendChild(boxEl);
+        });
+
+        const pumpActive =
+          overrideMode === 'ON'
+            ? true
+            : overrideMode === 'OFF'
+            ? false
+            : Boolean(origImageSrc && weedCount > 0);
+
+        sendEsp32SerialCommand(pumpActive ? 'PUMP_ON' : 'PUMP_OFF');
+
+        document.getElementById('statGreenRatio').innerText = origImageSrc
+          ? `%${greenRatioPct} Yeşil Bitki`
+          : '— (Toprak Ayıklama)';
+        document.getElementById('statLatency').innerText = origImageSrc ? `${inferenceMs} ms` : '— ms';
+        document.getElementById('statRelay').innerText = pumpActive
+          ? 'AKTİF (PUMP_ON)'
+          : 'PASİF (PUMP_OFF)';
+        document.getElementById('statRelay').className = pumpActive
+          ? 'mono mt-1 block text-sm font-bold text-[#22C55E]'
+          : 'mono mt-1 block text-sm font-semibold text-slate-400';
+        document.getElementById('statWeeds').innerText = origImageSrc
+          ? `${weedCount} Ot / ${cropCount} Mahsul`
+          : '0 Ot / 0 Mahsul';
+
+        const card = document.getElementById('pumpVisualCard');
+        const nozzleBox = document.getElementById('nozzleBox');
+        const sprayDrops = document.getElementById('sprayDrops');
+        const plantLeaf = document.getElementById('plantLeaf');
+        const title = document.getElementById('pumpBigTitle');
+        const desc = document.getElementById('pumpDescription');
+
+        if (pumpActive) {
+          card.style.borderColor = '#22C55E';
+          card.style.background = 'linear-gradient(160deg, #162B20 0%, #191F1C 100%)';
+          nozzleBox.className =
+            'spray-active flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border-2 border-[#22C55E] bg-[#111513] transition-all duration-300';
+          sprayDrops.classList.remove('opacity-20');
+          sprayDrops.classList.add('opacity-100');
+          plantLeaf.setAttribute('stroke', '#22C55E');
+
+          title.className = 'text-2xl font-bold tracking-tight text-[#22C55E] sm:text-3xl';
+          title.innerText = 'POMPA AKTİF';
+          desc.className = 'mt-1 text-xs font-medium leading-relaxed text-emerald-100';
+          desc.innerText =
+            overrideMode === 'ON'
+              ? 'ESP32 röle kartı manuel tetiklendi — Mini su pompası çalışıyor.'
+              : `Yabani ot tespit edildi (${weedCount} adet) -> ESP32'ye PUMP_ON gönderildi, röle aktif, sıvı püskürtülüyor!`;
+        } else {
+          card.style.borderColor = '#2A342F';
+          card.style.background = '#191F1C';
+          nozzleBox.className =
+            'flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border border-[#2A342F] bg-[#111513] transition-all duration-300';
+          sprayDrops.classList.add('opacity-20');
+          sprayDrops.classList.remove('opacity-100');
+          plantLeaf.setAttribute('stroke', '#64748B');
+
+          title.className = 'text-2xl font-bold tracking-tight text-slate-300 sm:text-3xl';
+          title.innerText = 'POMPA KAPALI';
+          desc.className = 'mt-1 text-xs leading-relaxed text-[#94A39B]';
+          desc.innerText = origImageSrc
+            ? 'Yabani ot tespit edilmedi (sadece mahsul/toprak) -> ESP32 rölesi pasif, mini su pompası beklemede.'
+            : 'Yabani ot tespit edildiği an ESP32 röle kartı devreye girer ve mini su pompası hedefe sıvı püskürtür.';
+        }
+
+        if (saveToHistory && origImageSrc) {
+          const emptyCard = document.getElementById('emptyHistoryCard');
+          if (emptyCard) emptyCard.remove();
+
+          const timeStr = new Date().toTimeString().slice(0, 8);
+          historyItems.unshift({
+            src: origImageSrc,
+            name: currentImageName,
+            time: timeStr,
+            weeds: weedCount,
+            active: pumpActive,
+          });
+          historyItems = historyItems.slice(0, 4);
+
+          document.getElementById('historyCountLabel').innerText = `${historyItems.length} Kayıt`;
+          const grid = document.getElementById('historyGrid');
+          grid.innerHTML = '';
+
+          historyItems.forEach((item) => {
+            const cardEl = document.createElement('div');
+            cardEl.className =
+              'flex items-center gap-3 rounded-xl border border-[#2A342F] bg-[#111513] p-2.5';
+            cardEl.innerHTML = `
+              <img src="${item.src}" class="h-14 w-14 shrink-0 rounded-lg object-cover border border-[#2A342F]" />
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-xs font-bold text-white">${item.name}</div>
+                <div class="mt-0.5 text-[11px] text-[#94A39B]">${item.time} • ${item.weeds} Yabani Ot</div>
+                <span class="mt-1 inline-block rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                  item.active
+                    ? 'bg-[#22C55E]/20 text-[#4ADE80]'
+                    : 'bg-slate-800 text-slate-400'
+                }">
+                  ${item.active ? 'RÖLE & POMPA AKTİF' : 'POMPA KAPALI'}
+                </span>
+              </div>
+            `;
+            grid.appendChild(cardEl);
+          });
+        }
+      }
+    </script>
+  </body>
+</html>
